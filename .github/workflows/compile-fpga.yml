@@ -54,6 +54,15 @@ jobs:
             grep -q 'USE_ORIGINAL_CONTROLLER = true' sketch/vidor_nes/vidor_nes.ino
           fi
 
+      # I runner dei repository privati hanno poco disco: si tolgono
+      # strumenti preinstallati che qui non servono
+      - name: Libera spazio su disco
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /usr/local/.ghcup /usr/share/swift
+          df -h /
+
       - name: Installa dipendenze
         run: |
           sudo dpkg --add-architecture i386
@@ -84,7 +93,7 @@ jobs:
 
             echo "Download $filename"
 
-            curl --fail --location --retry 3 \
+            curl --fail --silent --show-error --location --retry 3 \
               -H "Accept: application/octet-stream" \
               -H "Authorization: Bearer ${BUILD_TOOLS_TOKEN}" \
               "https://api.github.com/repos/cemar-dev/build-tools/releases/assets/${asset_id}" \
@@ -111,16 +120,21 @@ jobs:
 
           echo "Tutti e quattro gli archivi verificati."
 
-          7z x Quartus-lite-18.1.0.625-linux.7z.001
+          # Estrae direttamente dall'archivio, senza scrivere il TAR da 6,6 GB
+          # e saltando le famiglie FPGA e i programmi che non servono
+          mkdir estratto
+          7z x -so Quartus-lite-18.1.0.625-linux.7z.001 | tar -xf - -C estratto \
+            --exclude='*arria*.qdz' --exclude='*cyclone-*.qdz' \
+            --exclude='*cyclonev*.qdz' --exclude='*max*.qdz' \
+            --exclude='*ModelSim*' --exclude='*QuartusHelp*'
+          rm -f Quartus-lite-18.1.0.625-linux.7z.*
+          find estratto -type f -size +50M -exec ls -lh {} +
+          df -h /
 
-          TAR_FILE=$(find /tmp/quartus_dl -type f -name "*.tar" -print -quit)
-
-          if [ -z "$TAR_FILE" ]; then
-            echo "::error::Archivio TAR non trovato"
+          if ! find estratto -name 'cyclone10lp*.qdz' | grep -q .; then
+            echo "::error::Supporto Cyclone 10 LP non trovato nell'archivio"
             exit 1
           fi
-
-          tar -xf "$TAR_FILE" -C /tmp/quartus_dl
 
           INSTALLER=$(find /tmp/quartus_dl -type f \
             -name "QuartusLiteSetup*.run" -print -quit)
@@ -137,6 +151,9 @@ jobs:
             --unattendedmodeui none \
             --accept_eula 1 \
             --installdir "$HOME/intelFPGA_lite/18.1"
+
+          rm -rf /tmp/quartus_dl
+          df -h /
 
       - name: Verifica Quartus
         run: |
