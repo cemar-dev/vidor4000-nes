@@ -82,6 +82,7 @@ mif("chr_hi.mif", bytes(v for i, v in enumerate(chars) if i & 8))
 
 # --- sketch Arduino -----------------------------------------------------------
 shutil.copy(repo / "arduino/vidor_nes.ino", sketch / f"{sketch.name}.ino")
+shutil.copy(repo / "arduino/nes_menu.h", sketch / "nes_menu.h")
 for f in ("jtag.c", "jtag.h"):
     shutil.copy(src / "Arduino/Sketch" / f, sketch / f)
 text = (src / "Arduino/Sketch/defines.h").read_text(errors="surrogateescape")
