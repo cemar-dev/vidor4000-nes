@@ -16,6 +16,9 @@ set_global_assignment -name TIMING_ANALYZER_MULTICORNER_ANALYSIS ON
 # I pin sono condivisi con Arduino e shield: quelli non usati restano ingressi
 set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
 
+# F16 (D8) all'inizio e' nCEO: dopo la configurazione serve come pin normale
+set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
+
 set_global_assignment -name VHDL_FILE opcode_constants.vhd
 set_global_assignment -name VHDL_FILE CPU_6502.vhd
 set_global_assignment -name VHDL_FILE vidor50PLL.vhd
