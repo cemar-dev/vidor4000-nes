@@ -2,18 +2,6 @@ name: Compila FPGA Vidor 4000 NES
 
 on:
   workflow_dispatch:
-    inputs:
-      rom:
-        description: "ROM nel repository, es. rom/gioco.nes (vuoto = ROM di prova)"
-        required: false
-        default: ""
-      controller:
-        description: "Controller"
-        type: choice
-        options:
-          - Arduino Nano via I2C
-          - NES originale
-        default: Arduino Nano via I2C
 
 permissions:
   contents: read
@@ -31,28 +19,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      # Prima di Quartus, cosi' una ROM non valida si scopre subito
       - name: Scarica e prepara il core NES
-        env:
-          ROM: ${{ inputs.rom }}
-          CONTROLLER: ${{ inputs.controller }}
         run: |
           set -euo pipefail
           git init -q core
           git -C core fetch -q --depth 1 "$NES_REPO" "$NES_COMMIT"
           git -C core checkout -q FETCH_HEAD
-
-          if [ -z "$ROM" ]; then
-            ROM=/tmp/prova.nes
-            python3 tools/make_test_rom.py "$ROM"
-          fi
-          python3 tools/prepara_nes.py core "$ROM" sketch/vidor_nes
-
-          if [ "$CONTROLLER" = "NES originale" ]; then
-            sed -i 's/USE_ORIGINAL_CONTROLLER = false/USE_ORIGINAL_CONTROLLER = true/' \
-              sketch/vidor_nes/vidor_nes.ino
-            grep -q 'USE_ORIGINAL_CONTROLLER = true' sketch/vidor_nes/vidor_nes.ino
-          fi
+          python3 tools/make_test_rom.py /tmp/prova.nes
+          python3 tools/prepara_nes.py core /tmp/prova.nes build sketch/vidor_nes
 
       # I runner dei repository privati hanno poco disco: si tolgono
       # strumenti preinstallati che qui non servono
@@ -163,17 +137,17 @@ jobs:
       - name: Compila progetto NES
         run: |
           export PATH="$HOME/intelFPGA_lite/18.1/quartus/bin:$PATH"
-          cd core/NES
-          quartus_sh --flow compile NES
+          cd build
+          quartus_sh --flow compile nes_vidor
 
       - name: Prepara sketch Arduino
         run: |
-          python3 tools/make_bitstream.py core/NES/output_files/NES.ttf sketch/vidor_nes
+          python3 tools/make_bitstream.py build/output_files/nes_vidor.ttf sketch/vidor_nes
 
       - name: Riepilogo
         if: always()
         run: |
-          for f in core/NES/output_files/NES.fit.summary core/NES/output_files/NES.sta.summary; do
+          for f in build/output_files/nes_vidor.fit.summary build/output_files/nes_vidor.sta.summary; do
             if [ -f "$f" ]; then
               { echo '```'; head -n 40 "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             fi
@@ -191,8 +165,8 @@ jobs:
         with:
           name: vidor4000-nes-build
           path: |
-            core/NES/output_files/*.sof
-            core/NES/output_files/*.map.rpt
-            core/NES/output_files/*.fit.rpt
-            core/NES/output_files/*.sta.rpt
+            build/output_files/*.sof
+            build/output_files/*.map.rpt
+            build/output_files/*.fit.rpt
+            build/output_files/*.sta.rpt
           if-no-files-found: warn
