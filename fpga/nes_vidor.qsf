@@ -1,0 +1,47 @@
+set_global_assignment -name FAMILY "Cyclone 10 LP"
+set_global_assignment -name DEVICE 10CL016YU256C8G
+set_global_assignment -name TOP_LEVEL_ENTITY nes_top
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
+set_global_assignment -name GENERATE_TTF_FILE ON
+set_global_assignment -name USE_CONFIGURATION_DEVICE OFF
+set_global_assignment -name ENABLE_CONFIGURATION_PINS OFF
+set_global_assignment -name ENABLE_BOOT_SEL_PIN OFF
+set_global_assignment -name ENABLE_OCT_DONE OFF
+set_global_assignment -name CRC_ERROR_OPEN_DRAIN OFF
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
+set_global_assignment -name TIMING_ANALYZER_MULTICORNER_ANALYSIS ON
+
+# I pin sono condivisi con Arduino e shield: quelli non usati restano ingressi
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
+
+set_global_assignment -name VHDL_FILE opcode_constants.vhd
+set_global_assignment -name VHDL_FILE CPU_6502.vhd
+set_global_assignment -name VHDL_FILE vidor50PLL.vhd
+set_global_assignment -name VERILOG_FILE TMDS_ENCODE.v
+set_global_assignment -name VERILOG_FILE DVI_OUT.v
+set_global_assignment -name VHDL_FILE nes_ppu.vhd
+set_global_assignment -name VHDL_FILE nes_core.vhd
+set_global_assignment -name VHDL_FILE nes_top.vhd
+set_global_assignment -name SDC_FILE nes_vidor.sdc
+
+set_location_assignment PIN_E2 -to CLOCK
+set_location_assignment PIN_G15 -to SPI_CS_N
+set_location_assignment PIN_F16 -to SPI_MOSI
+set_location_assignment PIN_F15 -to SPI_SCK
+set_location_assignment PIN_C16 -to SPI_MISO
+set_location_assignment PIN_N15 -to HDMI_CLK
+set_location_assignment PIN_R16 -to HDMI_TX[2]
+set_location_assignment PIN_K15 -to HDMI_TX[1]
+set_location_assignment PIN_J15 -to HDMI_TX[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to CLOCK
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SPI_CS_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SPI_MOSI
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SPI_SCK
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SPI_MISO
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_CLK
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX[0]
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to SPI_CS_N
