@@ -1,4 +1,4 @@
--- Mapper della cartuccia: 0 (nessuno) e 1 (MMC1).
+-- Mapper della cartuccia: 0 (nessuno), 1 (MMC1), 2 (UxROM) e 3 (CNROM).
 -- Trasforma gli indirizzi in banchi: PRG da 16 KB, CHR da 4 KB.
 library ieee;
 use ieee.std_logic_1164.all;
@@ -9,8 +9,10 @@ entity nes_mapper is
     clk      : in  std_logic;
     rst      : in  std_logic;
     -- configurazione dal caricamento
-    mmc1     : in  std_logic;
-    vertical : in  std_logic;                       -- mirroring del mapper 0
+    mmc1     : in  std_logic;                       -- al massimo uno dei tre
+    uxrom    : in  std_logic;
+    cnrom    : in  std_logic;
+    vertical : in  std_logic;                       -- mirroring, tranne con MMC1
     prg_mask : in  std_logic_vector(4 downto 0);    -- numero di banchi - 1
     chr_mask : in  std_logic_vector(4 downto 0);
     -- scritture della CPU da $8000 in su; "again" = scrittura anche nel ciclo prima
@@ -36,7 +38,11 @@ begin
     variable x : std_logic_vector(4 downto 0);
   begin
     if rising_edge(clk) then
-      if wr = '1' and again = '0' then
+      if wr = '1' and uxrom = '1' then
+        p <= wd(4 downto 0);                        -- banco da 16 KB a $8000
+      elsif wr = '1' and cnrom = '1' then
+        c0 <= wd(3 downto 0) & '0';                 -- 8 KB di grafica
+      elsif wr = '1' and mmc1 = '1' and again = '0' then
         if wd(7) = '1' then
           sh <= "10000"; ctrl <= ctrl or "01100";
         else
@@ -60,10 +66,13 @@ begin
     end if;
   end process;
 
-  process (mmc1, ctrl, p, c0, prg_hi, prg_mask)
+  process (mmc1, uxrom, ctrl, p, c0, prg_hi, prg_mask)
     variable b : std_logic_vector(4 downto 0);
   begin
-    if mmc1 = '0' then
+    if uxrom = '1' then
+      b := p;
+      if prg_hi = '1' then b := "11111"; end if;           -- $C000: sempre l'ultimo
+    elsif mmc1 = '0' then
       b := "0000" & prg_hi;
     else
       -- le cartucce da 512 KB usano un bit della grafica per scegliere la meta'
@@ -77,10 +86,10 @@ begin
     prg_bank <= b and prg_mask;
   end process;
 
-  process (mmc1, ctrl, c0, c1, chr_mask) begin
-    if mmc1 = '0' then
+  process (mmc1, cnrom, ctrl, c0, c1, chr_mask) begin
+    if mmc1 = '0' and cnrom = '0' then
       chr0 <= "00000"; chr1 <= "00001";
-    elsif ctrl(4) = '1' then
+    elsif mmc1 = '1' and ctrl(4) = '1' then
       chr0 <= c0 and chr_mask; chr1 <= c1 and chr_mask;
     else
       chr0 <= (c0(4 downto 1) & '0') and chr_mask;

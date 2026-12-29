@@ -46,7 +46,8 @@ use ieee.numeric_std.all;
 --   11 A2 A1 A0 dati  scrive la SDRAM: 000000 PRG, 200000 CHR, 400000 RAM $6000
 --   70 A2 A1 A0 xx    poi rilegge la SDRAM, un byte alla volta
 --   60 P G F          banchi PRG - 1, banchi CHR da 4 KB - 1, opzioni:
---                     bit0 MMC1, bit1 PRG in SDRAM, bit2 CHR in SDRAM, bit3 RAM a $6000
+--                     bit0 MMC1, bit1 PRG in SDRAM, bit2 CHR in SDRAM, bit3 RAM a $6000,
+--                     bit4 UxROM, bit5 CNROM
 entity nes_core is
   port (
     clk, clk25 : in  std_logic;
@@ -80,7 +81,7 @@ architecture rtl of nes_core is
   signal lx_a       : unsigned(22 downto 0) := (others => '0');
   signal lx_q       : std_logic_vector(7 downto 0) := (others => '0');
   signal prg_mask, chr_mask : std_logic_vector(4 downto 0) := "00001";
-  signal opt        : std_logic_vector(3 downto 0) := "0000";
+  signal opt        : std_logic_vector(5 downto 0) := "000000";
   signal sum        : unsigned(15 downto 0) := (others => '0');
   signal control    : std_logic_vector(2 downto 0) := "011";   -- all'accensione: ROM di prova
   signal pads       : std_logic_vector(7 downto 0) := (others => '0');
@@ -110,7 +111,7 @@ architecture rtl of nes_core is
 
   -- mapper e SDRAM
   signal w_last     : std_logic := '0';
-  signal m_wr, m_hi : std_logic;
+  signal m_any, m_wr, m_hi : std_logic;
   signal prg_b, chr_b0, chr_b1, chr_bd, chr_bw, chr_bc : std_logic_vector(4 downto 0);
   signal mirror     : std_logic_vector(1 downto 0);
   signal slot, slot_d, lane : std_logic := '0';
@@ -204,7 +205,7 @@ begin
               when x"60" =>
                 if byten = 1 then    prg_mask <= rx(4 downto 0);
                 elsif byten = 2 then chr_mask <= rx(4 downto 0);
-                elsif byten = 3 then opt <= rx(3 downto 0); end if;
+                elsif byten = 3 then opt <= rx(5 downto 0); end if;
               when x"30" =>
                 if byten = 1 then
                   control <= rx(2 downto 0);
@@ -349,11 +350,12 @@ begin
   -- Mapper e SDRAM. Indirizzo e dati si preparano un clock prima del turno
   -- e restano fermi; la risposta si legge sette clock dopo l'inizio.
   --------------------------------------------------------------------------
-  m_wr <= '1' when phase = 9 and w_q = '1' and ad_q(15) = '1' and opt(0) = '1' else '0';
+  m_any <= opt(0) or opt(4) or opt(5);
+  m_wr <= '1' when phase = 9 and w_q = '1' and ad_q(15) = '1' and m_any = '1' else '0';
   m_hi <= dmc_a(14) when phase = 18 else ra(14);
 
   mapper : entity work.nes_mapper
-    port map (clk, rst, opt(0), control(1), prg_mask, chr_mask,
+    port map (clk, rst, opt(0), opt(4), opt(5), control(1), prg_mask, chr_mask,
               m_wr, w_last, ad_q(14 downto 13), do_q,
               m_hi, prg_b, chr_b0, chr_b1, mirror);
 
