@@ -2,13 +2,16 @@
  * PLL e uscita video del NES per Vidor 4000.
  */
 
-// Da 48 MHz: 50 MHz (NES), 125 MHz (5 x pixel) e 25 MHz (pixel)
+// Da 48 MHz: 50 MHz (NES), 125 MHz (5 x pixel), 25 MHz (pixel) e 75 MHz
+// per la SDRAM, diretto e in opposizione di fase (piedino di clock)
 module nes_pll
 (
     input  clk48,
     output clk50,
     output clk125,
-    output clk25
+    output clk25,
+    output clk75,
+    output clk75n
 );
     wire [4:0] clk;
 
@@ -30,10 +33,20 @@ module nes_pll
         .clk2_divide_by         (48),
         .clk2_duty_cycle        (50),
         .clk2_phase_shift       ("0"),
+        .clk3_multiply_by       (25),
+        .clk3_divide_by         (16),
+        .clk3_duty_cycle        (50),
+        .clk3_phase_shift       ("0"),
+        .clk4_multiply_by       (25),
+        .clk4_divide_by         (16),
+        .clk4_duty_cycle        (50),
+        .clk4_phase_shift       ("6667"),
         .port_inclk0            ("PORT_USED"),
         .port_clk0              ("PORT_USED"),
         .port_clk1              ("PORT_USED"),
         .port_clk2              ("PORT_USED"),
+        .port_clk3              ("PORT_USED"),
+        .port_clk4              ("PORT_USED"),
         .width_clock            (5)
     ) altpll_component (
         .inclk ({1'b0, clk48}),
@@ -43,6 +56,8 @@ module nes_pll
     assign clk50  = clk[0];
     assign clk125 = clk[1];
     assign clk25  = clk[2];
+    assign clk75  = clk[3];
+    assign clk75n = clk[4];
 endmodule
 
 // HDMI 640x480 con audio a 48 kHz

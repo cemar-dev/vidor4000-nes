@@ -42,7 +42,7 @@ entity nes_ppu is
     clk      : in  std_logic;                      -- 50 MHz
     clk25    : in  std_logic;                      -- 25 MHz, stesso PLL
     rst      : in  std_logic;
-    vertical : in  std_logic;                      -- mirroring verticale
+    mirror   : in  std_logic_vector(1 downto 0);   -- 00/01 unica, 10 verticale, 11 orizzontale
     chr_ram  : in  std_logic;                      -- la CPU puo' scrivere la grafica
     -- registri $2000-$2007
     p_wr     : in  std_logic;
@@ -57,6 +57,14 @@ entity nes_ppu is
     chr_hi   : in  std_logic_vector(7 downto 0);
     chr_we   : out std_logic;
     chr_wa   : out std_logic_vector(12 downto 0);
+    -- grafica nella SDRAM (chr_x = 1): richiesta e attesa della risposta
+    chr_x    : in  std_logic;
+    chr_req  : out std_logic;
+    chr_rdy  : in  std_logic;
+    cpu_req  : out std_logic;                      -- lettura di $2007
+    cpu_a    : out std_logic_vector(12 downto 0);
+    cpu_rdy  : in  std_logic;
+    cpu_q    : in  std_logic_vector(7 downto 0);
     -- video
     r, g, b  : out std_logic_vector(7 downto 0);
     hs, vs, de : out std_logic);
@@ -147,10 +155,13 @@ architecture rtl of nes_ppu is
   signal bg_on, sp_on, front : std_logic;
   signal p_idx      : unsigned(4 downto 0);
 
-  function nt_map(a : unsigned(13 downto 0); vert : std_logic) return std_logic_vector is
+  function nt_map(a : unsigned(13 downto 0); m : std_logic_vector(1 downto 0)) return std_logic_vector is
   begin
-    if vert = '1' then return a(10) & std_logic_vector(a(9 downto 0)); end if;
-    return a(11) & std_logic_vector(a(9 downto 0));
+    case m is
+      when "10"   => return a(10) & std_logic_vector(a(9 downto 0));
+      when "11"   => return a(11) & std_logic_vector(a(9 downto 0));
+      when others => return m(0) & std_logic_vector(a(9 downto 0));
+    end case;
   end function;
 
   signal is_pal : std_logic;
@@ -175,12 +186,15 @@ begin
   is_pal <= '1' when v(13 downto 8) = "111111" else '0';
 
   nt_we <= p_wr when p_reg = "111" and v(13) = '1' and is_pal = '0' else '0';
-  nt_wa <= nt_map(v(13 downto 0), vertical);
+  nt_wa <= nt_map(v(13 downto 0), mirror);
   ntram : entity work.nes_ram generic map (11, 8)
     port map (clk, nt_we, nt_wa, p_wd, clk, nt_ra, nt_q);
 
   chr_we <= p_wr and chr_ram when p_reg = "111" and v(13) = '0' else '0';
   chr_wa <= std_logic_vector(v(12 downto 0));
+  chr_req <= '1' when st = SP_4 or st = BG_2 else '0';
+  cpu_req <= '1' when rd_req = '1' and (st = IDLE or st = FILL) and rd_v(13) = '0' else '0';
+  cpu_a   <= std_logic_vector(rd_v(12 downto 0));
 
   oam_we <= p_wr when p_reg = "100" else '0';
   oamram : entity work.nes_ram generic map (8, 8)
@@ -193,14 +207,14 @@ begin
     port map (clk, e_on, lb_wa, lb_wd, clk25, lb_ra, lb_q);
 
   -- lettura nametable / attributi / richiesta della CPU
-  process (st, rv, rd_v, vertical) begin
+  process (st, rv, rd_v, mirror) begin
     case st is
       when BG_0 =>
-        nt_ra <= nt_map("10" & rv(11 downto 0), vertical);
+        nt_ra <= nt_map("10" & rv(11 downto 0), mirror);
       when BG_1 =>
-        nt_ra <= nt_map("10" & rv(11 downto 10) & "1111" & rv(9 downto 7) & rv(4 downto 2), vertical);
+        nt_ra <= nt_map("10" & rv(11 downto 10) & "1111" & rv(9 downto 7) & rv(4 downto 2), mirror);
       when others =>
-        nt_ra <= nt_map(rd_v, vertical);
+        nt_ra <= nt_map(rd_v, mirror);
     end case;
   end process;
 
@@ -301,7 +315,7 @@ begin
 
       -- lettura di $2007, quando le memorie non servono al disegno
       if rd_req = '1' and (st = IDLE or st = FILL) then
-        rd_req <= '0'; rd_got <= '1';
+        rd_req <= '0'; rd_got <= rd_v(13) or not chr_x;
         rd_nt <= rd_v(13); rd_a3 <= rd_v(3);
       end if;
 
@@ -338,7 +352,7 @@ begin
               sh_lo(i) <= chr_lo(i); sh_hi(i) <= chr_hi(i);
             end if;
           end loop;
-          st <= SP_PX;
+          if chr_x = '0' or chr_rdy = '1' then st <= SP_PX; end if;
         when SP_PX =>
           sh_lo <= sh_lo(6 downto 0) & '0'; sh_hi <= sh_hi(6 downto 0) & '0';
           px <= px + 1;
@@ -359,7 +373,8 @@ begin
           end case;
           st <= BG_3;
         when BG_3 =>
-          sh_lo <= chr_lo; sh_hi <= chr_hi; px <= "000"; st <= BG_PX;
+          sh_lo <= chr_lo; sh_hi <= chr_hi; px <= "000";
+          if chr_x = '0' or chr_rdy = '1' then st <= BG_PX; end if;
         when BG_PX =>
           sh_lo <= sh_lo(6 downto 0) & '0'; sh_hi <= sh_hi(6 downto 0) & '0';
           if bg_x >= 0 and bg_x < 256 then e_on <= '1'; end if;
@@ -397,6 +412,7 @@ begin
         elsif rd_a3 = '1' then rbuf <= chr_hi;
         else rbuf <= chr_lo; end if;
       end if;
+      if cpu_rdy = '1' then rbuf <= cpu_q; end if;
 
       ------------------------------------------------------------------
       -- accessi della CPU
