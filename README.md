@@ -42,14 +42,15 @@ After the first upload the USB port is used by the controller: to upload again, 
 
 ## Structure
 
-- `fpga/`: PPU, sound chip, memories, SPI loader, HDMI video and audio output and Quartus project
+- `fpga/`: PPU, sound chip, mapper, SDRAM controller, internal memories, SPI loader, HDMI video and audio output and Quartus project
 - `fpga/T65/`: 6502 CPU
 - `arduino/`: sketch, NES program for the menu and FPGA start via JTAG
 - `tools/`: build preparation, test ROM, bitstream conversion
 
 ## Current limits
 
-- mapper 0 (NROM) only
+- mappers 0 (NROM), 1 (MMC1), 2 (UxROM) and 3 (CNROM) only
+- games with a save battery work, but saves are lost at power-off or when returning to the menu
 
 ## Use of artificial intelligence
 
