@@ -5,7 +5,7 @@
 //
 // All'avvio un menu elenca i giochi della cartella NES della microSD.
 //   Menu:   su/giu scegli, sinistra/destra pagina, X o Options avvia
-//   Gioco:  X = A, Quadrato = B, Share = Select, Options = Start
+//   Gioco:  X = A, Quadrato o R1 = B, Share = Select, Options = Start
 //           Share + Options per un secondo = torna al menu
 //
 // LED: fisso = controller collegato, un lampo lento = in attesa del controller.
@@ -481,6 +481,7 @@ uint8_t leggiPS4() {
 
   if (PS4.getButtonPress(CROSS))   s |= 1 << NES_A;
   if (PS4.getButtonPress(SQUARE))  s |= 1 << NES_B;
+  if (PS4.getButtonPress(R1))      s |= 1 << NES_B;      // comodo per correre e saltare
   if (PS4.getButtonPress(SHARE))   s |= 1 << NES_SELECT;
   if (PS4.getButtonPress(OPTIONS)) s |= 1 << NES_START;
 
