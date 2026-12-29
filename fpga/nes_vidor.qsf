@@ -19,11 +19,12 @@ set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
 # F16 (D8) all'inizio e' nCEO: dopo la configurazione serve come pin normale
 set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
 
-set_global_assignment -name VHDL_FILE opcode_constants.vhd
-set_global_assignment -name VHDL_FILE CPU_6502.vhd
-set_global_assignment -name VHDL_FILE vidor50PLL.vhd
-set_global_assignment -name VERILOG_FILE TMDS_ENCODE.v
-set_global_assignment -name VERILOG_FILE DVI_OUT.v
+set_global_assignment -name VHDL_FILE T65/T65_Pack.vhd
+set_global_assignment -name VHDL_FILE T65/T65_ALU.vhd
+set_global_assignment -name VHDL_FILE T65/T65_MCode.vhd
+set_global_assignment -name VHDL_FILE T65/T65.vhd
+set_global_assignment -name VERILOG_FILE TMDS_ENCODER.v
+set_global_assignment -name VERILOG_FILE video_out.v
 set_global_assignment -name VHDL_FILE nes_ppu.vhd
 set_global_assignment -name VHDL_FILE nes_core.vhd
 set_global_assignment -name VHDL_FILE nes_top.vhd

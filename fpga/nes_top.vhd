@@ -14,27 +14,28 @@ entity nes_top is
 end entity;
 
 architecture rtl of nes_top is
-  component DVI_OUT is
+  component nes_pll is
+    port (clk48 : in std_logic; clk50, clk125, clk25 : out std_logic);
+  end component;
+  component video_out is
     port (
-      iPCLK, iSCLK : in std_logic;
-      iRED, iGRN, iBLU : in std_logic_vector(7 downto 0);
-      iHS, iVS, iDE : in std_logic;
-      oDVI_DATA : out std_logic_vector(2 downto 0);
-      oDVI_CLK  : out std_logic);
+      clk_pixel, clk_bit : in std_logic;
+      r, g, b    : in std_logic_vector(7 downto 0);
+      hs, vs, de : in std_logic;
+      tmds       : out std_logic_vector(2 downto 0);
+      tmds_clk   : out std_logic);
   end component;
   signal clk50, clk125, clk25 : std_logic;
   signal r, g, b : std_logic_vector(7 downto 0);
   signal hs, vs, de, miso, oe : std_logic;
 begin
-  pll : entity work.vidor50PLL
-    port map (areset => '0', inclk0 => CLOCK, c0 => clk50, c1 => clk125, c2 => clk25,
-              locked => open);
+  pll : nes_pll port map (CLOCK, clk50, clk125, clk25);
 
   core : entity work.nes_core
     port map (clk50, clk25, SPI_CS_N, SPI_SCK, SPI_MOSI, miso, oe, r, g, b, hs, vs, de);
 
   SPI_MISO <= miso when oe = '1' else 'Z';
 
-  dvi : DVI_OUT
+  video : video_out
     port map (clk25, clk125, r, g, b, hs, vs, de, HDMI_TX, HDMI_CLK);
 end architecture;

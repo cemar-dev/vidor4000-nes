@@ -68,20 +68,25 @@ architecture rtl of nes_core is
 
   -- CPU
   signal phase      : unsigned(4 downto 0) := (others => '0');
-  signal ce, cpu_rst : std_logic := '0';
-  signal pc, ad     : std_logic_vector(15 downto 0);
+  signal ce         : std_logic := '0';
+  signal cpu_rst_n  : std_logic := '0';
+  signal ad         : std_logic_vector(23 downto 0);
   signal cpu_do     : std_logic_vector(7 downto 0);
-  signal cpu_w, cpu_r : std_logic;
+  signal cpu_rw     : std_logic;
   signal din_q      : std_logic_vector(7 downto 0) := (others => '0');
-  signal pc_q, ad_q, ra : std_logic_vector(15 downto 0) := (others => '0');
+  signal ad_q, ra   : std_logic_vector(15 downto 0) := (others => '0');
   signal do_q       : std_logic_vector(7 downto 0) := (others => '0');
-  signal w_q, r_q   : std_logic := '0';
-  signal nmi, nmi_d, nmi_p, nmi_q : std_logic := '0';
+  signal w_q        : std_logic := '0';
+  signal nmi        : std_logic;
+  signal nmi_n_q    : std_logic := '1';
   signal rst        : std_logic := '1';
   signal rstn_cnt   : unsigned(7 downto 0) := (others => '0');
 
-  signal dma, dma_now : std_logic := '0';
-  signal dma_pg, dma_n : std_logic_vector(7 downto 0) := (others => '0');
+  -- DMA degli sprite: 513 cicli di attesa, un byte ogni due
+  signal dma, dma_now, dma_rd : std_logic := '0';
+  signal rdy_q      : std_logic := '1';
+  signal dma_pg     : std_logic_vector(7 downto 0) := (others => '0');
+  signal dma_n      : unsigned(9 downto 0) := (others => '0');
   signal strobe     : std_logic := '0';
   signal pad_sh     : std_logic_vector(7 downto 0) := (others => '0');
 
@@ -181,40 +186,39 @@ begin
   -- CPU a 1,79 MHz e bus. Ogni ciclo dura 28 colpi di clock:
   --   8 uscite della CPU registrate, 9 scrittura, 10-11 lettura, 27 avanza
   --------------------------------------------------------------------------
-  cpu : entity work.CPU_6502
-    port map (CLK => clk, CE => ce, RESET => cpu_rst, HOLD => '0', NMIE => nmi_q,
-              PC => pc, ADDR => ad, DATA_OUT => cpu_do, DATA_IN => din_q,
-              W => cpu_w, R => cpu_r);
+  cpu : entity work.T65
+    port map (Mode => "00", BCD_en => '0', Res_n => cpu_rst_n, Enable => ce, Clk => clk,
+              Rdy => rdy_q, IRQ_n => '1', NMI_n => nmi_n_q,
+              R_W_n => cpu_rw, A => ad, DI => din_q, DO => cpu_do);
 
   p_wr  <= '1' when (phase = 9 and w_q = '1' and ad_q(15 downto 13) = "001")
-                 or (phase = 12 and dma_now = '1') else '0';
-  p_rd  <= '1' when phase = 11 and r_q = '1' and dma_now = '0'
+                 or (phase = 12 and dma_rd = '1') else '0';
+  p_rd  <= '1' when phase = 11 and w_q = '0' and dma_now = '0'
                 and ra(15 downto 13) = "001" else '0';
   p_reg <= "100" when phase = 12 else ad_q(2 downto 0) when phase = 9 else ra(2 downto 0);
   p_wd  <= din_q when phase = 12 else do_q;
 
   process (clk) begin
     if rising_edge(clk) then
-      ce <= '0'; nmi_q <= '0';
+      ce <= '0';
       if phase = 27 then phase <= (others => '0'); else phase <= phase + 1; end if;
       if phase = 26 then ce <= '1'; end if;
 
-      nmi_d <= nmi;
-      if nmi = '1' and nmi_d = '0' then nmi_p <= '1'; end if;
       if strobe = '1' then pad_sh <= pads; end if;
 
       case to_integer(phase) is
         when 8 =>
-          pc_q <= pc; ad_q <= ad; do_q <= cpu_do; w_q <= cpu_w; r_q <= cpu_r;
-          if nmi_p = '1' then nmi_q <= '1'; nmi_p <= '0'; end if;
-          cpu_rst <= rst;
+          ad_q <= ad(15 downto 0); do_q <= cpu_do; w_q <= not cpu_rw;
+          nmi_n_q <= not nmi; cpu_rst_n <= not rst;
         when 9 =>
-          dma_now <= dma;
-          if dma = '1' then ra <= dma_pg & dma_n;
-          elsif r_q = '1' then ra <= ad_q;
-          else ra <= pc_q; end if;
+          dma_now <= dma; dma_rd <= '0'; rdy_q <= not dma;
+          ra <= ad_q;
+          if dma = '1' and dma_n(9) = '0' and dma_n(0) = '1' then
+            dma_rd <= '1';
+            ra <= dma_pg & std_logic_vector(dma_n(8 downto 1));
+          end if;
           if w_q = '1' and ad_q = x"4014" then
-            dma <= '1'; dma_pg <= do_q; dma_n <= x"00";
+            dma <= '1'; dma_pg <= do_q; dma_n <= (others => '0');
           end if;
           if w_q = '1' and ad_q = x"4016" then strobe <= do_q(0); end if;
         when 11 =>
@@ -225,7 +229,7 @@ begin
               din_q <= x"00";
               if ra(12 downto 1) = x"00B" then         -- $4016 / $4017
                 din_q <= x"40";
-                if ra(0) = '0' and r_q = '1' then
+                if ra(0) = '0' and w_q = '0' and dma_now = '0' then
                   din_q(0) <= pad_sh(0);
                   if strobe = '0' then pad_sh <= '1' & pad_sh(7 downto 1); end if;
                 end if;
@@ -233,10 +237,11 @@ begin
             when "011"  => din_q <= x"00";
             when others => din_q <= prg_q;
           end case;
+          if w_q = '1' then din_q <= do_q; end if;
         when 12 =>
           if dma_now = '1' then
-            dma_n <= std_logic_vector(unsigned(dma_n) + 1);
-            if dma_n = x"FF" then dma <= '0'; end if;
+            dma_n <= dma_n + 1;
+            if dma_n = 512 then dma <= '0'; end if;
           end if;
         when others => null;
       end case;
@@ -249,7 +254,7 @@ begin
       else
         rst <= '0';
       end if;
-      if rst = '1' then dma <= '0'; dma_now <= '0'; nmi_p <= '0'; strobe <= '0'; end if;
+      if rst = '1' then dma <= '0'; dma_now <= '0'; dma_rd <= '0'; rdy_q <= '1'; strobe <= '0'; end if;
     end if;
   end process;
 
