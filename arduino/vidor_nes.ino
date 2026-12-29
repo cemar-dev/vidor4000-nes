@@ -121,6 +121,47 @@ void nesScrivi(uint8_t comando, uint16_t indirizzo, const uint8_t *dati, int n, 
   nesFine();
 }
 
+// Indirizzi nella SDRAM
+const uint32_t SDRAM_PRG = 0x000000;
+const uint32_t SDRAM_CHR = 0x200000;
+const uint32_t SDRAM_RAM = 0x400000;     // RAM della cartuccia ($6000)
+
+// Opzioni della cartuccia
+enum { CART_MMC1 = 1, CART_PRG_SDRAM = 2, CART_CHR_SDRAM = 4, CART_RAM = 8 };
+
+// Dimensioni in banchi (PRG da 16 KB, CHR da 4 KB) e opzioni
+void nesCartuccia(uint8_t banchiPrg, uint8_t banchiChr, uint8_t opzioni) {
+  nesInizio(0x60);
+  SPI.transfer(banchiPrg - 1);
+  SPI.transfer(banchiChr - 1);
+  SPI.transfer(opzioni);
+  nesFine();
+}
+
+void sdramInizio(uint8_t comando, uint32_t indirizzo) {
+  nesInizio(comando);
+  SPI.transfer(indirizzo >> 16);
+  SPI.transfer((indirizzo >> 8) & 0xFF);
+  SPI.transfer(indirizzo & 0xFF);
+}
+
+void sdramScrivi(uint32_t indirizzo, const uint8_t *dati, int n, uint16_t &somma) {
+  sdramInizio(0x11, indirizzo);
+  for (int i = 0; i < n; i++) {
+    SPI.transfer(dati[i]);
+    somma += dati[i];
+  }
+  nesFine();
+}
+
+// Rilegge la SDRAM e aggiunge i byte alla somma
+void sdramRileggi(uint32_t indirizzo, uint32_t lunghezza, uint16_t &somma) {
+  sdramInizio(0x70, indirizzo);
+  SPI.transfer(0);
+  while (lunghezza-- > 0) somma += SPI.transfer(0);
+  nesFine();
+}
+
 // ---------------------------------------------------------------- microSD
 
 int confronta(const char *a, const char *b) {
@@ -253,6 +294,7 @@ bool avviaMenu() {
   uint16_t somma = 0, ricevuta;
   nesComando(0x40, 0);
   nesComando(0x30, 0);
+  nesCartuccia(2, 2, 0);
 
   memset(bufferSD, 0, 512);
   for (int i = 0; i < 512; i += 256) nesScrivi(0x20, i, bufferSD, 256, somma);
@@ -306,6 +348,21 @@ bool copia(SdFile &file, uint8_t comando, uint16_t indirizzo, uint32_t lunghezza
   return true;
 }
 
+bool copiaSdram(SdFile &file, uint32_t indirizzo, uint32_t lunghezza, uint16_t &somma) {
+  while (lunghezza > 0) {
+    int n = lunghezza < sizeof(bufferSD) ? lunghezza : sizeof(bufferSD);
+    if (file.read(bufferSD, n) != n) return false;
+    sdramScrivi(indirizzo, bufferSD, n, somma);
+    indirizzo += n;
+    lunghezza -= n;
+  }
+  return true;
+}
+
+bool potenzaDiDue(uint8_t n) {
+  return n != 0 && (n & (n - 1)) == 0;
+}
+
 // Avvia il gioco scelto; se non e' possibile lo scrive nel menu
 void avviaGioco() {
   static char messaggio[32];
@@ -333,13 +390,16 @@ void avviaGioco() {
   uint8_t chr = h[5];    // blocchi da 8 KB, 0 = CHR-RAM
   uint32_t inizio = 16 + ((h[6] & 4) ? 512 : 0);
 
-  if (mapper != 0) {
+  if (mapper > 1) {
     file.close();
     snprintf(messaggio, sizeof(messaggio), "MAPPER %d NON SUPPORTATO", mapper);
     mostraMessaggio(messaggio);
     return;
   }
-  if (prg < 1 || prg > 2 || chr > 1 || (h[6] & 8) ||
+  bool misureOk;
+  if (mapper == 0) misureOk = prg >= 1 && prg <= 2 && chr <= 1;
+  else             misureOk = potenzaDiDue(prg) && prg <= 32 && (chr == 0 || (potenzaDiDue(chr) && chr <= 16));
+  if (!misureOk || (h[6] & 8) ||
       file.fileSize() < inizio + prg * 16384UL + chr * 8192UL) {
     file.close();
     mostraMessaggio("FILE NON SUPPORTATO");
@@ -350,8 +410,29 @@ void avviaGioco() {
   nesComando(0x30, 0);   // ferma il NES
 
   uint16_t somma = 0, ricevuta;
+  bool sdramOk = true;
   bool ok = file.seekSet(inizio);
-  if (prg == 1) {        // 16 KB: visibili due volte
+  if (mapper == 1) {     // MMC1: programma nella SDRAM
+    uint32_t lungPrg = prg * 16384UL;
+    uint32_t lungChr = chr > 1 ? chr * 8192UL : 0;
+    uint8_t opzioni = CART_MMC1 | CART_PRG_SDRAM | CART_RAM;
+    if (lungChr) opzioni |= CART_CHR_SDRAM;
+    nesCartuccia(prg, chr ? chr * 2 : 2, opzioni);
+
+    ok = ok && copiaSdram(file, SDRAM_PRG, lungPrg, somma);
+    if (lungChr) ok = ok && copiaSdram(file, SDRAM_CHR, lungChr, somma);
+
+    if (ok) {
+      uint16_t riletta = 0;
+      sdramRileggi(SDRAM_PRG, lungPrg, riletta);
+      if (lungChr) sdramRileggi(SDRAM_CHR, lungChr, riletta);
+      sdramOk = riletta == somma;
+    }
+
+    uint8_t zeri[64];
+    memset(zeri, 0, sizeof(zeri));
+    for (int i = 0; i < 8192; i += sizeof(zeri)) sdramScrivi(SDRAM_RAM + i, zeri, sizeof(zeri), somma);
+  } else if (prg == 1) { // 16 KB: visibili due volte
     ok = ok && copia(file, 0x10, 0x0000, 16384, somma);
     ok = ok && file.seekSet(inizio);
     ok = ok && copia(file, 0x10, 0x4000, 16384, somma);
@@ -361,15 +442,15 @@ void avviaGioco() {
 
   if (chr == 1) {
     ok = ok && copia(file, 0x20, 0x0000, 8192, somma);
-  } else {
+  } else if (chr == 0) {
     memset(bufferSD, 0, sizeof(bufferSD));
     for (int i = 0; i < 8192; i += 512) nesScrivi(0x20, i, bufferSD, 512, somma);
   }
   file.close();
 
-  if (!ok || !nesSomma(ricevuta) || ricevuta != somma) {
+  if (!ok || !sdramOk || !nesSomma(ricevuta) || ricevuta != somma) {
     apriMenu(true);
-    if (!errore) mostraMessaggio("COPIA NON RIUSCITA");
+    if (!errore) mostraMessaggio(sdramOk ? "COPIA NON RIUSCITA" : "ERRORE DELLA SDRAM");
     return;
   }
 
