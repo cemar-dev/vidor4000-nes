@@ -23,7 +23,7 @@ The FPGA uses pins D7, D8, D9 and D10. D4 and D5 are used by the shield.
 | D-pad up/down | select | D-pad |
 | D-pad left/right | change page | D-pad |
 | Cross | start | A |
-| Square | | B |
+| Square or R1 | | B |
 | Share | | Select |
 | Options | start | Start |
 | Share + Options for 1 second | | back to the menu |
