@@ -479,7 +479,10 @@ begin
               nv(10) := t(10); nv(4 downto 0) := t(4 downto 0);
             end if;
           end if;
-          v <= nv; rv <= nv; rfx <= fx;
+          -- a schermo spento v e' solo della CPU: riscriverlo qui farebbe
+          -- perdere l'avanzamento di una scrittura a $2007 nello stesso clock
+          if draw = '1' and not (p_wr = '1' and p_reg = "110" and w = '1') then v <= nv; end if;
+          rv <= nv; rfx <= fx;
           lt <= (others => '0');
           n <= (others => '0'); cnt <= (others => '0'); tile_n <= (others => '0');
           px <= "000";
