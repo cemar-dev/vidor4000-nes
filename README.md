@@ -1,66 +1,67 @@
 # Vidor4000 NES
 
-NES su Arduino MKR Vidor 4000, con giochi da microSD e controller PS4.
-Si compila interamente con GitHub Actions.
+> **Thanks to Daniel Butt.** This project started from his [NES-FPGA-Emulator](https://github.com/Daniel-Butt/NES-FPGA-Emulator), the first NES I got running on my MKR Vidor 4000. His code has since been replaced and is no longer included here, but without his work this project would not have begun.
+
+NES on the FPGA of the Arduino MKR Vidor 4000: games from a microSD card, HDMI video and PS4 controller. Everything is built with GitHub Actions, with no need to install Quartus.
 
 ## Hardware
 
-- Arduino MKR Vidor 4000 e monitor HDMI
-- MKR MEM Shield con microSD FAT32
-- controller PS4 via USB, con adattatore OTG a Y
+- Arduino MKR Vidor 4000 and an HDMI display
+- MKR MEM Shield with a FAT32 microSD card
+- PS4 controller connected via USB, with a powered OTG Y adapter
 
-La FPGA usa D7, D8, D9 e D10. D4 e D5 sono dello shield.
+The FPGA uses pins D7, D8, D9 and D10. D4 and D5 are used by the shield.
 
-## Uso
+## Usage
 
-1. Copiare i giochi `.nes` nella cartella `NES` della microSD.
-2. Actions → *Compila FPGA Vidor 4000 NES* → *Run workflow*.
-3. Scaricare `vidor-nes-sketch` e caricare lo sketch `vidor_nes`.
+1. Copy your `.nes` games to a `NES` folder on the microSD card. Long file names are fine.
+2. Build the project (see below) and upload the `vidor_nes` sketch to the board.
+3. At power-on a menu lists the games, up to 150.
 
-All'accensione compare l'elenco dei giochi (fino a 150).
-
-| PS4 | Menu | Gioco |
+| PS4 | Menu | Game |
 |---|---|---|
-| Croce su/giù | scegli | croce |
-| Croce sinistra/destra | cambia pagina | croce |
-| X | avvia | A |
-| Quadrato | | B |
+| D-pad up/down | select | D-pad |
+| D-pad left/right | change page | D-pad |
+| Cross | start | A |
+| Square | | B |
 | Share | | Select |
-| Options | avvia | Start |
-| Share + Options per 1 secondo | | torna al menu |
+| Options | start | Start |
+| Share + Options for 1 second | | back to the menu |
 
-Per aggiungere giochi non serve ricompilare.
+Adding games does not require a new build. No games are included: do not upload commercial ROMs to this repository.
 
-Non caricare ROM commerciali nel repository.
+While a game or the menu is running, the board LED is steady when the controller is connected and blinks slowly while waiting for it. Five flashes mean that the FPGA is not responding, six that USB did not start.
 
-## Struttura
+## Building
 
-- `fpga/`: PPU, memorie, caricamento SPI, uscita video e progetto Quartus 18.1
-- `fpga/T65/`: CPU 6502
-- `arduino/`: sketch, programma NES del menu e avvio della FPGA via JTAG
-- `tools/`: preparazione della build, ROM di prova, conversione del bitstream
+The workflow **Compila FPGA Vidor 4000 NES** is started manually from the *Actions* tab. It downloads Quartus Prime Lite 18.1 from a private repository, using the `BUILD_TOOLS_TOKEN` secret, so in a fork that step has to be adapted.
 
-## Limiti attuali
+The `vidor-nes-sketch` artifact contains the complete sketch, including the FPGA bitstream. To compile it, the Arduino IDE needs the **Arduino SAMD Boards** package and the **SD** and **USB Host Library SAMD** libraries.
 
-- solo mapper 0 (NROM)
-- nessun audio
+After the first upload the USB port is used by the controller: to upload again, double-press the reset button on the board.
 
-## Licenza e crediti
+## Structure
 
-Il progetto è distribuito con licenza **GPL v3** (vedi `LICENSE`). I file di
-altri autori mantengono la propria:
+- `fpga/`: PPU, memories, SPI loader, video output and Quartus project
+- `fpga/T65/`: 6502 CPU
+- `arduino/`: sketch, NES program for the menu and FPGA start via JTAG
+- `tools/`: build preparation, test ROM, bitstream conversion
 
-- **T65**, core 6502 in `fpga/T65/`, di Daniel Wallner, Mike Johnson, Wolfgang
-  Scherr e Morten Leikvoll: licenza di tipo BSD, riportata in ogni file.
-- **Avvio della FPGA** in `arduino/`: `VidorJTAG`, `VidorMailbox` e `jtag_host`
-  sono di Arduino, LGPL 2.1 o successiva (`LICENSE-LGPL-2.1.txt`); `libxsvf.h` e
-  `tap.c` vengono da libxsvf (Clifford Wolf e RIEGL), licenza di tipo ISC.
-- **USB Host Library SAMD**, installata dall'IDE e non inclusa: GPL v2.
+## Current limits
 
-Il progetto è nato provando
-[NES-FPGA-Emulator](https://github.com/Daniel-Butt/NES-FPGA-Emulator) di Daniel
-Butt, di cui non contiene più codice. Buona parte del codice è stata scritta con
-l'aiuto di un'intelligenza artificiale.
+- mapper 0 (NROM) only
+- no audio
 
-Nintendo e NES sono marchi dei rispettivi proprietari. Questo è un progetto
-amatoriale, non affiliato a Nintendo, Arduino o Intel.
+## Use of artificial intelligence
+
+Much of the code in this project was written with the assistance of an artificial intelligence. Builds and tests on the board were carried out by the author.
+
+## License and credits
+
+The project is distributed under the **GPL v3** license (see `LICENSE`). Third-party files keep their own terms:
+
+- **T65**, 6502 core in `fpga/T65/`, by Daniel Wallner, Mike Johnson, Wolfgang Scherr and Morten Leikvoll: BSD-style license, included in each file.
+- **FPGA start** in `arduino/`: `VidorJTAG`, `VidorMailbox` and `jtag_host` are by Arduino, LGPL 2.1 or later (`LICENSE-LGPL-2.1.txt`); `libxsvf.h` and `tap.c` come from libxsvf (Clifford Wolf and RIEGL), ISC-style license.
+- **USB Host Library SAMD**, installed from the Arduino IDE and not included: GPL v2.
+
+Nintendo and NES are trademarks of their respective owners. This is a hobby project, not affiliated with Nintendo, Arduino or Intel.
