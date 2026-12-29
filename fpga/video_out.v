@@ -45,59 +45,33 @@ module nes_pll
     assign clk25  = clk[2];
 endmodule
 
-// Tre canali TMDS piu' il clock, serializzati a doppio fronte (solo video)
+// HDMI 640x480 con audio a 48 kHz
 module video_out
 (
-    input        clk_pixel,
+    input        clk_pixel,        // 25 MHz
     input        clk_bit,          // 5 x clk_pixel, stesso PLL
     input  [7:0] r, g, b,
-    input        hs, vs, de,
+    input        hs, vs, de,       // sincronismi attivi bassi
+    input [15:0] audio,
+    input        audio_t,          // cambia a ogni nuovo campione
     output [2:0] tmds,
     output       tmds_clk
 );
-    wire [9:0] blue, green, red;
-
-    TMDS_ENCODER enc_b (.iCLK(clk_pixel), .iRESET(1'b0), .iDATA(b),
-                        .iCTRL({vs, hs}), .iDE(de), .oTMDS(blue));
-    TMDS_ENCODER enc_g (.iCLK(clk_pixel), .iRESET(1'b0), .iDATA(g),
-                        .iCTRL(2'b00), .iDE(de), .oTMDS(green));
-    TMDS_ENCODER enc_r (.iCLK(clk_pixel), .iRESET(1'b0), .iDATA(r),
-                        .iCTRL(2'b00), .iDE(de), .oTMDS(red));
-
-    // un registro in piu' prima di passare al clock veloce
-    reg [9:0] out0, out1, out2;
-
+    reg [3:0] start = 4'd0;
     always @(posedge clk_pixel)
-    begin
-        out0 <= blue;
-        out1 <= green;
-        out2 <= red;
-    end
+        if (start != 4'd15)
+            start <= start + 1'b1;
 
-    // 10 bit per pixel = 5 cicli da 2 bit, bit 0 per primo
-    reg [2:0] phase = 3'd0;
-    reg       load  = 1'b0;
-    reg [9:0] sh0, sh1, sh2, shc;
-
-    always @(posedge clk_bit)
-    begin
-        phase <= (phase == 3'd4) ? 3'd0 : phase + 1'b1;
-        load  <= (phase == 3'd4);
-
-        sh0 <= load ? out0           : {2'b00, sh0[9:2]};
-        sh1 <= load ? out1           : {2'b00, sh1[9:2]};
-        sh2 <= load ? out2           : {2'b00, sh2[9:2]};
-        shc <= load ? 10'b0000011111 : {2'b00, shc[9:2]};
-    end
-
-    altddio_out #(
-        .width                  (4),
-        .intended_device_family ("Cyclone 10 LP"),
-        .lpm_type               ("altddio_out")
-    ) ddio (
-        .outclock (clk_bit),
-        .datain_h ({shc[0], sh2[0], sh1[0], sh0[0]}),
-        .datain_l ({shc[1], sh2[1], sh1[1], sh0[1]}),
-        .dataout  ({tmds_clk, tmds})
+    HDMI_TX #(
+        .SYNC      (1'b0),
+        .AUDIO_NUM (12'd6),        // 48000 / 25000000
+        .AUDIO_DEN (12'd3125),
+        .CTS       (20'd25000)
+    ) tx (
+        .iCLK_PIXEL (clk_pixel), .iCLK_BIT (clk_bit), .iRESET (start != 4'd15),
+        .iRED (r), .iGREEN (g), .iBLUE (b),
+        .iHSYNC (hs), .iVSYNC (vs), .iDE (de),
+        .iAUDIO (audio), .iAUDIO_TOGGLE (audio_t),
+        .oTMDS (tmds), .oTMDS_CLK (tmds_clk)
     );
 endmodule

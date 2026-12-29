@@ -6,7 +6,7 @@ derive_clock_uncertainty
 # per arrivare. Il segnale di avanzamento CE resta vincolato a un ciclo.
 set cpu [get_registers {*T65:cpu|*}]
 set bus [get_registers {*nes_core:core|ad_q[*] *nes_core:core|do_q[*] *nes_core:core|w_q}]
-set dati [get_registers {*nes_core:core|din_q[*] *nes_core:core|rdy_q *nes_core:core|nmi_n_q}]
+set dati [get_registers {*nes_core:core|din_q[*] *nes_core:core|rdy_q *nes_core:core|nmi_n_q *nes_core:core|irq_n_q}]
 set_multicycle_path -setup 8 -from $cpu -to $cpu
 set_multicycle_path -hold  7 -from $cpu -to $cpu
 set_multicycle_path -setup 8 -from $cpu -to $bus

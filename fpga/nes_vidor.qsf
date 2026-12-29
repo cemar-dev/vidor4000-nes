@@ -24,7 +24,9 @@ set_global_assignment -name VHDL_FILE T65/T65_ALU.vhd
 set_global_assignment -name VHDL_FILE T65/T65_MCode.vhd
 set_global_assignment -name VHDL_FILE T65/T65.vhd
 set_global_assignment -name VERILOG_FILE TMDS_ENCODER.v
+set_global_assignment -name VERILOG_FILE HDMI_TX.v
 set_global_assignment -name VERILOG_FILE video_out.v
+set_global_assignment -name VHDL_FILE nes_apu.vhd
 set_global_assignment -name VHDL_FILE nes_ppu.vhd
 set_global_assignment -name VHDL_FILE nes_core.vhd
 set_global_assignment -name VHDL_FILE nes_top.vhd

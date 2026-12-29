@@ -49,7 +49,9 @@ entity nes_core is
     spi_miso   : out std_logic;
     spi_oe     : out std_logic;
     r, g, b    : out std_logic_vector(7 downto 0);
-    hs, vs, de : out std_logic);
+    hs, vs, de : out std_logic;
+    audio      : out std_logic_vector(15 downto 0);
+    audio_t    : out std_logic);                  -- cambia a ogni campione
 end entity;
 
 architecture rtl of nes_core is
@@ -88,6 +90,13 @@ architecture rtl of nes_core is
   signal dma_pg     : std_logic_vector(7 downto 0) := (others => '0');
   signal dma_n      : unsigned(9 downto 0) := (others => '0');
   signal strobe     : std_logic := '0';
+
+  -- chip sonoro
+  signal a_tick, a_wr, a_rd, a_irq : std_logic;
+  signal irq_n_q    : std_logic := '1';
+  signal a_q        : std_logic_vector(7 downto 0);
+  signal dmc_req, dmc_get, dmc_ack : std_logic := '0';
+  signal dmc_a      : std_logic_vector(14 downto 0);
   signal pad_sh     : std_logic_vector(7 downto 0) := (others => '0');
 
   signal ram_we     : std_logic;
@@ -188,7 +197,7 @@ begin
   --------------------------------------------------------------------------
   cpu : entity work.T65
     port map (Mode => "00", BCD_en => '0', Res_n => cpu_rst_n, Enable => ce, Clk => clk,
-              Rdy => rdy_q, IRQ_n => '1', NMI_n => nmi_n_q,
+              Rdy => rdy_q, IRQ_n => irq_n_q, NMI_n => nmi_n_q,
               R_W_n => cpu_rw, A => ad, DI => din_q, DO => cpu_do);
 
   p_wr  <= '1' when (phase = 9 and w_q = '1' and ad_q(15 downto 13) = "001")
@@ -209,7 +218,7 @@ begin
       case to_integer(phase) is
         when 8 =>
           ad_q <= ad(15 downto 0); do_q <= cpu_do; w_q <= not cpu_rw;
-          nmi_n_q <= not nmi; cpu_rst_n <= not rst;
+          nmi_n_q <= not nmi; irq_n_q <= not a_irq; cpu_rst_n <= not rst;
         when 9 =>
           dma_now <= dma; dma_rd <= '0'; rdy_q <= not dma;
           ra <= ad_q;
@@ -233,6 +242,8 @@ begin
                   din_q(0) <= pad_sh(0);
                   if strobe = '0' then pad_sh <= '1' & pad_sh(7 downto 1); end if;
                 end if;
+              elsif ra(12 downto 0) = '0' & x"015" then
+                din_q <= a_q;
               end if;
             when "011"  => din_q <= x"00";
             when others => din_q <= prg_q;
@@ -243,6 +254,10 @@ begin
             dma_n <= dma_n + 1;
             if dma_n = 512 then dma <= '0'; end if;
           end if;
+        -- i campioni sonori si leggono quando la CPU non usa la memoria
+        when 14 =>
+          dmc_get <= dmc_req;
+          if dmc_req = '1' then ra <= '1' & dmc_a; end if;
         when others => null;
       end case;
 
@@ -257,6 +272,15 @@ begin
       if rst = '1' then dma <= '0'; dma_now <= '0'; dma_rd <= '0'; rdy_q <= '1'; strobe <= '0'; end if;
     end if;
   end process;
+
+  a_tick <= '1' when phase = 20 else '0';
+  a_wr   <= '1' when phase = 9 and w_q = '1' and ad_q(15 downto 5) = x"40" & "000" else '0';
+  a_rd   <= '1' when phase = 11 and w_q = '0' and dma_now = '0' and ra = x"4015" else '0';
+  dmc_ack <= '1' when phase = 16 and dmc_get = '1' else '0';
+
+  apu : entity work.nes_apu
+    port map (clk, rst, a_tick, a_wr, a_rd, ad_q(4 downto 0), do_q, a_q, a_irq,
+              dmc_req, dmc_a, dmc_ack, prg_q, audio, audio_t);
 
   ppu : entity work.nes_ppu
     port map (clk, clk25, rst, control(1), control(2), p_wr, p_rd, p_reg, p_wd, ppu_q, nmi,
