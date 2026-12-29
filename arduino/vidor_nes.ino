@@ -127,7 +127,8 @@ const uint32_t SDRAM_CHR = 0x200000;
 const uint32_t SDRAM_RAM = 0x400000;     // RAM della cartuccia ($6000)
 
 // Opzioni della cartuccia
-enum { CART_MMC1 = 1, CART_PRG_SDRAM = 2, CART_CHR_SDRAM = 4, CART_RAM = 8 };
+enum { CART_MMC1 = 1, CART_PRG_SDRAM = 2, CART_CHR_SDRAM = 4, CART_RAM = 8,
+       CART_UXROM = 16, CART_CNROM = 32 };
 
 // Dimensioni in banchi (PRG da 16 KB, CHR da 4 KB) e opzioni
 void nesCartuccia(uint8_t banchiPrg, uint8_t banchiChr, uint8_t opzioni) {
@@ -390,7 +391,7 @@ void avviaGioco() {
   uint8_t chr = h[5];    // blocchi da 8 KB, 0 = CHR-RAM
   uint32_t inizio = 16 + ((h[6] & 4) ? 512 : 0);
 
-  if (mapper > 1) {
+  if (mapper > 3) {
     file.close();
     snprintf(messaggio, sizeof(messaggio), "MAPPER %d NON SUPPORTATO", mapper);
     mostraMessaggio(messaggio);
@@ -399,6 +400,7 @@ void avviaGioco() {
   bool misureOk;
   if (mapper == 0) misureOk = prg >= 1 && prg <= 2 && chr <= 1;
   else             misureOk = potenzaDiDue(prg) && prg <= 32 && (chr == 0 || (potenzaDiDue(chr) && chr <= 16));
+  if (mapper == 3) misureOk = misureOk && prg <= 2 && chr >= 1;
   if (!misureOk || (h[6] & 8) ||
       file.fileSize() < inizio + prg * 16384UL + chr * 8192UL) {
     file.close();
@@ -412,26 +414,21 @@ void avviaGioco() {
   uint16_t somma = 0, ricevuta;
   bool sdramOk = true;
   bool ok = file.seekSet(inizio);
-  if (mapper == 1) {     // MMC1: programma nella SDRAM
-    uint32_t lungPrg = prg * 16384UL;
-    uint32_t lungChr = chr > 1 ? chr * 8192UL : 0;
-    uint8_t opzioni = CART_MMC1 | CART_PRG_SDRAM | CART_RAM;
-    if (lungChr) opzioni |= CART_CHR_SDRAM;
-    nesCartuccia(prg, chr ? chr * 2 : 2, opzioni);
 
-    ok = ok && copiaSdram(file, SDRAM_PRG, lungPrg, somma);
-    if (lungChr) ok = ok && copiaSdram(file, SDRAM_CHR, lungChr, somma);
+  // Mapper 1 e 2: programma nella SDRAM. Grafica oltre 8 KB: nella SDRAM
+  uint32_t lungPrg = (mapper == 1 || mapper == 2) ? prg * 16384UL : 0;
+  uint32_t lungChr = chr > 1 ? chr * 8192UL : 0;
+  uint16_t sommaSdram = 0;
+  uint8_t opzioni = 0;
+  if (mapper == 1) opzioni = CART_MMC1 | CART_RAM;
+  if (mapper == 2) opzioni = CART_UXROM;
+  if (mapper == 3) opzioni = CART_CNROM;
+  if (lungPrg) opzioni |= CART_PRG_SDRAM;
+  if (lungChr) opzioni |= CART_CHR_SDRAM;
+  nesCartuccia(lungPrg ? prg : 2, chr ? chr * 2 : 2, opzioni);
 
-    if (ok) {
-      uint16_t riletta = 0;
-      sdramRileggi(SDRAM_PRG, lungPrg, riletta);
-      if (lungChr) sdramRileggi(SDRAM_CHR, lungChr, riletta);
-      sdramOk = riletta == somma;
-    }
-
-    uint8_t zeri[64];
-    memset(zeri, 0, sizeof(zeri));
-    for (int i = 0; i < 8192; i += sizeof(zeri)) sdramScrivi(SDRAM_RAM + i, zeri, sizeof(zeri), somma);
+  if (lungPrg) {
+    ok = ok && copiaSdram(file, SDRAM_PRG, lungPrg, sommaSdram);
   } else if (prg == 1) { // 16 KB: visibili due volte
     ok = ok && copia(file, 0x10, 0x0000, 16384, somma);
     ok = ok && file.seekSet(inizio);
@@ -440,13 +437,28 @@ void avviaGioco() {
     ok = ok && copia(file, 0x10, 0x0000, 32768, somma);
   }
 
-  if (chr == 1) {
+  if (lungChr) {
+    ok = ok && copiaSdram(file, SDRAM_CHR, lungChr, sommaSdram);
+  } else if (chr == 1) {
     ok = ok && copia(file, 0x20, 0x0000, 8192, somma);
-  } else if (chr == 0) {
+  } else {
     memset(bufferSD, 0, sizeof(bufferSD));
     for (int i = 0; i < 8192; i += 512) nesScrivi(0x20, i, bufferSD, 512, somma);
   }
   file.close();
+
+  if (ok && (lungPrg || lungChr)) {
+    uint16_t riletta = 0;
+    if (lungPrg) sdramRileggi(SDRAM_PRG, lungPrg, riletta);
+    if (lungChr) sdramRileggi(SDRAM_CHR, lungChr, riletta);
+    sdramOk = riletta == sommaSdram;
+  }
+  somma += sommaSdram;
+
+  if (mapper == 1) {     // RAM della cartuccia vuota
+    memset(bufferSD, 0, sizeof(bufferSD));
+    for (int i = 0; i < 8192; i += 512) sdramScrivi(SDRAM_RAM + i, bufferSD, 512, somma);
+  }
 
   if (!ok || !sdramOk || !nesSomma(ricevuta) || ricevuta != somma) {
     apriMenu(true);
