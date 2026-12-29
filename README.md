@@ -2,11 +2,11 @@
 
 > **Thanks to Daniel Butt.** This project started from his [NES-FPGA-Emulator](https://github.com/Daniel-Butt/NES-FPGA-Emulator), the first NES I got running on my MKR Vidor 4000. His code has since been replaced and is no longer included here, but without his work this project would not have begun.
 
-NES on the FPGA of the Arduino MKR Vidor 4000: games from a microSD card, HDMI video and PS4 controller. Everything is built with GitHub Actions, with no need to install Quartus.
+NES on the FPGA of the Arduino MKR Vidor 4000: games from a microSD card, HDMI video and sound, and PS4 controller. Everything is built with GitHub Actions, with no need to install Quartus.
 
 ## Hardware
 
-- Arduino MKR Vidor 4000 and an HDMI display
+- Arduino MKR Vidor 4000 and an HDMI display (sound needs speakers on the TV or monitor)
 - MKR MEM Shield with a FAT32 microSD card
 - PS4 controller connected via USB, with a powered OTG Y adapter
 
@@ -42,7 +42,7 @@ After the first upload the USB port is used by the controller: to upload again, 
 
 ## Structure
 
-- `fpga/`: PPU, memories, SPI loader, video output and Quartus project
+- `fpga/`: PPU, sound chip, memories, SPI loader, HDMI video and audio output and Quartus project
 - `fpga/T65/`: 6502 CPU
 - `arduino/`: sketch, NES program for the menu and FPGA start via JTAG
 - `tools/`: build preparation, test ROM, bitstream conversion
@@ -50,7 +50,6 @@ After the first upload the USB port is used by the controller: to upload again, 
 ## Current limits
 
 - mapper 0 (NROM) only
-- no audio
 
 ## Use of artificial intelligence
 
