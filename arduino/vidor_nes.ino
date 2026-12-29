@@ -1,6 +1,7 @@
 // NES su MKR Vidor 4000: giochi dalla microSD del MKR MEM Shield,
 // controller PS4 via USB (adattatore OTG a Y).
-// app.h, signature.h, defines.h, jtag.c e jtag.h vengono dal workflow.
+// app.h e signature.h sono generati dal workflow di compilazione.
+// Vidor*, jtag_host*, libxsvf.h e tap.c vengono da VidorPeripherals (LGPL 2.1).
 //
 // All'avvio un menu elenca i giochi della cartella NES della microSD.
 //   Menu:   su/giu scegli, sinistra/destra pagina, X o Options avvia
@@ -13,10 +14,20 @@
 #include <PS4USB.h>
 #include <SPI.h>
 #include <SD.h>
-#include <wiring_private.h>
-#include "jtag.h"
-#include "defines.h"
+#include "VidorMailbox.h"
 #include "nes_menu.h"
+
+__attribute__((used, section(".fpga_bitstream_signature")))
+const unsigned char signatures[4096] = {
+#include "signature.h"
+};
+
+__attribute__((used, section(".fpga_bitstream")))
+const unsigned char bitstream[] = {
+#include "app.h"
+};
+
+extern void enableFpgaClock();
 
 const char CARTELLA[] = "NES";
 
@@ -57,6 +68,18 @@ unsigned long ultimoInvio = 0;
 unsigned long inizioUscita = 0;
 
 // ---------------------------------------------------------------- FPGA
+
+// La FPGA parte con l'immagine di fabbrica: via JTAG le si dice
+// di passare al nostro bitstream
+bool avviaFpga() {
+  enableFpgaClock();
+  if (!VidorMailbox.begin()) return false;
+  uint32_t comando = 3;
+  VidorMailbox.sendEvent(&comando, 1);
+  delay(1000);
+  VidorMailbox.end();
+  return true;
+}
 
 void nesInizio(uint8_t comando) {
   SPI.beginTransaction(SPI_NES);
@@ -433,7 +456,8 @@ void setup() {
   digitalWrite(PIN_FLASH_CS, HIGH);
   pinMode(PIN_FLASH_CS, OUTPUT);
 
-  setup_fpga();   // avvia il bitstream del NES
+  pinMode(LED_BUILTIN, OUTPUT);
+  avviaFpga();   // se fallisce, il controllo in avviaMenu() da' errore 5
 
   digitalWrite(PIN_NES_CS, HIGH);
   pinMode(PIN_NES_CS, OUTPUT);
