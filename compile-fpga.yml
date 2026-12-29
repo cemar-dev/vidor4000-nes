@@ -1,0 +1,168 @@
+name: Compila FPGA Vidor 4000 NES
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-bitstream:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Prepara il progetto
+        run: |
+          python3 tools/make_test_rom.py /tmp/prova.nes
+          python3 tools/prepara_nes.py /tmp/prova.nes build sketch/vidor_nes
+
+      # I runner dei repository privati hanno poco disco: si tolgono
+      # strumenti preinstallati che qui non servono
+      - name: Libera spazio su disco
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /usr/local/.ghcup /usr/share/swift
+          df -h /
+
+      - name: Installa dipendenze
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y \
+            wget curl tar bzip2 unzip p7zip-full \
+            libc6:i386 libncurses6:i386 libstdc++6:i386 \
+            libxft2:i386 libxext6:i386 libxtst6:i386 libxi6:i386
+
+      - name: Scarica Quartus 18.1 dal repository privato
+        env:
+          BUILD_TOOLS_TOKEN: ${{ secrets.BUILD_TOOLS_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${BUILD_TOOLS_TOKEN:-}" ]; then
+            echo "::error::Secret BUILD_TOOLS_TOKEN mancante"
+            exit 1
+          fi
+
+          mkdir -p /tmp/quartus_dl
+          cd /tmp/quartus_dl
+
+          download_asset() {
+            local asset_id="$1"
+            local filename="$2"
+            local expected_sha="$3"
+
+            echo "Download $filename"
+
+            curl --fail --silent --show-error --location --retry 3 \
+              -H "Accept: application/octet-stream" \
+              -H "Authorization: Bearer ${BUILD_TOOLS_TOKEN}" \
+              "https://api.github.com/repos/cemar-dev/build-tools/releases/assets/${asset_id}" \
+              -o "$filename"
+
+            echo "${expected_sha}  ${filename}" | sha256sum --check -
+          }
+
+          download_asset 900132835 \
+            "Quartus-lite-18.1.0.625-linux.7z.001" \
+            "6dd3d4a61dbf336fafb17b8db180eefa3ffa0b5f922c73f83493ec8ce36a623a"
+
+          download_asset 900143127 \
+            "Quartus-lite-18.1.0.625-linux.7z.002" \
+            "380f6759fa6dacc16dbbef98cd51717075f8107d56010f5178c9074ea5dca15c"
+
+          download_asset 900147446 \
+            "Quartus-lite-18.1.0.625-linux.7z.003" \
+            "d18807eedf81fbccabb2a83ebfbde6c800a884d2da1a6f3985e98eff7ef56ad6"
+
+          download_asset 900151348 \
+            "Quartus-lite-18.1.0.625-linux.7z.004" \
+            "1aba115419ee339453e48209a8adc37d875185aae05f66d7eda9148213877b6f"
+
+          echo "Tutti e quattro gli archivi verificati."
+
+          # Estrae direttamente dall'archivio, senza scrivere il TAR da 6,6 GB
+          # e saltando le famiglie FPGA e i programmi che non servono
+          mkdir estratto
+          7z x -so Quartus-lite-18.1.0.625-linux.7z.001 | tar -xf - -C estratto \
+            --exclude='*arria*.qdz' --exclude='*cyclone-*.qdz' \
+            --exclude='*cyclonev*.qdz' --exclude='*max*.qdz' \
+            --exclude='*ModelSim*' --exclude='*QuartusHelp*'
+          rm -f Quartus-lite-18.1.0.625-linux.7z.*
+          find estratto -type f -size +50M -exec ls -lh {} +
+          df -h /
+
+          if ! find estratto -name 'cyclone10lp*.qdz' | grep -q .; then
+            echo "::error::Supporto Cyclone 10 LP non trovato nell'archivio"
+            exit 1
+          fi
+
+          INSTALLER=$(find /tmp/quartus_dl -type f \
+            -name "QuartusLiteSetup*.run" -print -quit)
+
+          if [ -z "$INSTALLER" ]; then
+            echo "::error::Installer Quartus non trovato"
+            exit 1
+          fi
+
+          chmod +x "$INSTALLER"
+
+          "$INSTALLER" \
+            --mode unattended \
+            --unattendedmodeui none \
+            --accept_eula 1 \
+            --installdir "$HOME/intelFPGA_lite/18.1"
+
+          rm -rf /tmp/quartus_dl
+          df -h /
+
+      - name: Verifica Quartus
+        run: |
+          export PATH="$HOME/intelFPGA_lite/18.1/quartus/bin:$PATH"
+          # tutti i programmi usati dalla compilazione devono avviarsi
+          for programma in quartus_sh quartus_map quartus_fit quartus_asm quartus_sta; do
+            echo "== $programma"
+            "$programma" --version
+          done
+          echo "Quartus 18.1 installato correttamente" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compila progetto NES
+        run: |
+          export PATH="$HOME/intelFPGA_lite/18.1/quartus/bin:$PATH"
+          cd build
+          quartus_sh --flow compile nes_vidor
+
+      - name: Prepara sketch Arduino
+        run: |
+          python3 tools/make_bitstream.py build/output_files/nes_vidor.ttf sketch/vidor_nes
+
+      - name: Riepilogo
+        if: always()
+        run: |
+          for f in build/output_files/nes_vidor.fit.summary build/output_files/nes_vidor.sta.summary; do
+            if [ -f "$f" ]; then
+              { echo '```'; head -n 40 "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+      - name: Salva sketch Arduino
+        uses: actions/upload-artifact@v5
+        with:
+          name: vidor-nes-sketch
+          path: sketch
+
+      - name: Salva risultati compilazione
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: vidor4000-nes-build
+          path: |
+            build/output_files/*.sof
+            build/output_files/*.map.rpt
+            build/output_files/*.fit.rpt
+            build/output_files/*.sta.rpt
+          if-no-files-found: warn
