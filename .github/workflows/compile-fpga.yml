@@ -6,11 +6,6 @@ on:
 permissions:
   contents: read
 
-env:
-  # Sorgenti del core, fissati a un commit preciso
-  NES_REPO: https://github.com/Daniel-Butt/NES-FPGA-Emulator.git
-  NES_COMMIT: effe37e8ad415d888c468b26d7c46936f8c77199
-
 jobs:
   build-bitstream:
     runs-on: ubuntu-22.04
@@ -19,14 +14,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Scarica e prepara il core NES
+      - name: Prepara il progetto
         run: |
-          set -euo pipefail
-          git init -q core
-          git -C core fetch -q --depth 1 "$NES_REPO" "$NES_COMMIT"
-          git -C core checkout -q FETCH_HEAD
           python3 tools/make_test_rom.py /tmp/prova.nes
-          python3 tools/prepara_nes.py core /tmp/prova.nes build sketch/vidor_nes
+          python3 tools/prepara_nes.py /tmp/prova.nes build sketch/vidor_nes
 
       # I runner dei repository privati hanno poco disco: si tolgono
       # strumenti preinstallati che qui non servono
